@@ -30,7 +30,17 @@ export function exactObservation(
   const first = matches[0];
   if (!first || !validPriceCents(first.price_cents)) return null;
   if (matches.some((r) => r.price_cents !== first.price_cents)) return null;
-  return first;
+  // Ignore malformed validity windows; prefer the most recent observation.
+  const candidates = matches.filter((r) => {
+    const fetched = Date.parse(r.fetched_at);
+    const expires = Date.parse(r.valid_until ?? "");
+    return Number.isFinite(fetched) && Number.isFinite(expires) && expires > fetched;
+  });
+  candidates.sort((a, b) =>
+    Date.parse(b.fetched_at) - Date.parse(a.fetched_at) ||
+    Date.parse(b.valid_until ?? "") - Date.parse(a.valid_until ?? ""),
+  );
+  return candidates[0] ?? null;
 }
 
 /** Só gravar se o prazo público inteiro estiver coberto pela validade da observação. */
