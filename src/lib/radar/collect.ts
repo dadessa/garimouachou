@@ -13,15 +13,27 @@ export function pagePlan(maxItems: number, sorts: number) {
   return Math.max(1, Math.min(perSort, Math.floor(MAX_REQUESTS_PER_RUN / sorts)));
 }
 
-const pct = (v: string | null | undefined) =>
-  v == null || v === "" || isNaN(Number(v)) ? null : Math.round(Number(v) * 10000) / 100;
-const cents = (v: string | null | undefined) =>
-  v == null || v === "" || isNaN(Number(v)) ? null : Math.round(Number(v) * 100);
+const numeric = (v: string | number | null | undefined, max: number) => {
+  if (v == null || (typeof v === "string" && !v.trim())) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 && n <= max ? n : null;
+};
+const pct = (v: string | null | undefined) => {
+  const n = numeric(v, 1);
+  return n == null ? null : Math.round(n * 10000) / 100;
+};
+const cents = (v: string | null | undefined) => {
+  const n = numeric(v, 21474836.47);
+  return n == null || n <= 0 ? null : Math.round(n * 100) || null;
+};
 
 /** Converte uma oferta da Shopee em linha do Radar, só com campos que a API devolveu. */
 export function shopeeToRow(n: ShopeeOffer, now: Date) {
   const price = cents(n.priceMin ?? n.price);
-  const disc = n.priceDiscountRate != null && n.priceDiscountRate > 0 ? n.priceDiscountRate : null;
+  const discount = numeric(n.priceDiscountRate, 100);
+  const disc = discount != null && discount > 0 && discount < 100 ? discount : null;
+  const previous = price != null && disc ? Math.round(price / (1 - disc / 100)) : null;
+  const sales = numeric(n.sales, 2147483647);
   const base = pct(n.shopeeCommissionRate) ?? pct(n.commissionRate);
   const extra = pct(n.sellerCommissionRate);
   const end = n.periodEndTime ? new Date(n.periodEndTime * 1000) : null;
@@ -33,12 +45,12 @@ export function shopeeToRow(n: ShopeeOffer, now: Date) {
     image_url: n.imageUrl,
     affiliate_url: n.offerLink,
     price_cents: price,
-    original_price_cents: price != null && disc ? Math.round(price / (1 - disc / 100)) : null,
+    original_price_cents: previous != null && previous <= 2147483647 ? previous : null,
     discount_pct: disc,
     commission_rate: base,
     extra_commission_rate: extra && extra > 0 ? extra : null,
-    sales: n.sales ?? null,
-    rating: n.ratingStar != null && n.ratingStar !== "" ? Number(n.ratingStar) : null,
+    sales: sales != null && Number.isInteger(sales) ? sales : null,
+    rating: numeric(n.ratingStar, 5),
     source: "shopee_api",
     fetched_at: now.toISOString(),
     valid_until: (end && end < ttl ? end : ttl).toISOString(),
