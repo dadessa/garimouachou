@@ -30,7 +30,11 @@ describe("monitoramento de produtos publicados", () => {
   });
 
   it("prefere a observação mais recente com preço igual, independentemente da ordem", () => {
-    const newer = { ...row, fetched_at: "2026-11-25T13:30:00Z", valid_until: "2026-11-25T19:30:00Z" };
+    const newer = {
+      ...row,
+      fetched_at: "2026-11-25T13:30:00Z",
+      valid_until: "2026-11-25T19:30:00Z",
+    };
     expect(exactObservation([row, newer], "shopee", "12:34")).toEqual(newer);
     expect(exactObservation([newer, row], "shopee", "12:34")).toEqual(newer);
   });
