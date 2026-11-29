@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_WEIGHTS,
   commissionCents,
+  daysUntil,
   revenueScenarios,
   scoreAll,
   seasonality,
@@ -54,6 +55,13 @@ describe("radar score", () => {
     expect(seasonality(["11-27"], d)).toBeGreaterThan(0.8);
     expect(seasonality(["05-10"], d)).toBe(0);
     expect(seasonality([], d)).toBeNull();
+  });
+  it("resolve datas comerciais móveis e a virada de ano", () => {
+    expect(daysUntil("05-10", new Date("2027-05-09T00:00:00Z"))).toBe(0);
+    expect(daysUntil("08-10", new Date("2027-08-08T00:00:00Z"))).toBe(0);
+    expect(daysUntil("11-27", new Date("2027-11-26T00:00:00Z"))).toBe(0);
+    expect(daysUntil("11-27", new Date("2026-11-28T00:00:00Z"))).toBe(363);
+    expect(daysUntil("12-25", new Date("2027-12-24T00:00:00Z"))).toBe(1);
   });
   it("cenários por 100 cliques usam a comissão", () => {
     expect(revenueScenarios(1000, [0.02])).toEqual([{ conversion: 0.02, cents: 2000 }]);
