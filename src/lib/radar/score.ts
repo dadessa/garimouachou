@@ -95,8 +95,21 @@ export const commissionCents = (priceCents: number | null, rate: number | null) 
 export function daysUntil(mmdd: string, today: Date) {
   const [m, d] = mmdd.split("-").map(Number);
   const t = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
-  let next = Date.UTC(today.getUTCFullYear(), (m ?? 1) - 1, d ?? 1);
-  if (next < t) next = Date.UTC(today.getUTCFullYear() + 1, (m ?? 1) - 1, d ?? 1);
+  // Preserve stored calendar keys while resolving movable commercial dates.
+  const dateForYear = (year: number) => {
+    if (mmdd === "05-10" || mmdd === "08-10") {
+      const month = mmdd === "05-10" ? 4 : 7;
+      const weekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
+      return Date.UTC(year, month, 8 + ((7 - weekday) % 7));
+    }
+    if (mmdd === "11-27") {
+      const weekday = new Date(Date.UTC(year, 10, 1)).getUTCDay();
+      return Date.UTC(year, 10, 23 + ((4 - weekday + 7) % 7));
+    }
+    return Date.UTC(year, (m ?? 1) - 1, d ?? 1);
+  };
+  let next = dateForYear(today.getUTCFullYear());
+  if (next < t) next = dateForYear(today.getUTCFullYear() + 1);
   return Math.round((next - t) / 86_400_000);
 }
 
