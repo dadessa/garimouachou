@@ -36,9 +36,10 @@ export function exactObservation(
     const expires = Date.parse(r.valid_until ?? "");
     return Number.isFinite(fetched) && Number.isFinite(expires) && expires > fetched;
   });
-  candidates.sort((a, b) =>
-    Date.parse(b.fetched_at) - Date.parse(a.fetched_at) ||
-    Date.parse(b.valid_until ?? "") - Date.parse(a.valid_until ?? ""),
+  candidates.sort(
+    (a, b) =>
+      Date.parse(b.fetched_at) - Date.parse(a.fetched_at) ||
+      Date.parse(b.valid_until ?? "") - Date.parse(a.valid_until ?? ""),
   );
   return candidates[0] ?? null;
 }
