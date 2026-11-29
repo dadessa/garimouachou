@@ -42,9 +42,7 @@ describe("monitoramento de produtos publicados", () => {
   it("ignora janelas inválidas e prefere maior validade em caso de empate", () => {
     const invalid = { ...row, fetched_at: "invalid" };
     const longer = { ...row, valid_until: "2026-11-25T20:00:00Z" };
-    expect(exactObservation([invalid, row, longer], "shopee", "12:34")).toEqual(
-      longer,
-    );
+    expect(exactObservation([invalid, row, longer], "shopee", "12:34")).toEqual(longer);
     expect(exactObservation([invalid], "shopee", "12:34")).toBeNull();
   });
 
