@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_WEIGHTS,
   commissionCents,
+  totalRate,
   revenueScenarios,
   scoreAll,
   seasonality,
@@ -57,5 +58,31 @@ describe("radar score", () => {
   });
   it("cenários por 100 cliques usam a comissão", () => {
     expect(revenueScenarios(1000, [0.02])).toEqual([{ conversion: 0.02, cents: 2000 }]);
+  });
+});
+
+describe("integridade numérica do radar", () => {
+  it("rejeita taxas inválidas sem confundir ausência com zero", () => {
+    expect(totalRate(null, null)).toBeNull();
+    expect(totalRate(0, 0)).toBe(0);
+    expect(totalRate(10, 5)).toBe(15);
+    for (const invalid of [NaN, Infinity, -1, 101]) {
+      expect(totalRate(invalid, 5)).toBeNull();
+      expect(commissionCents(10000, invalid)).toBeNull();
+    }
+    expect(totalRate(90, 20)).toBeNull();
+    expect(commissionCents(-1, 10)).toBeNull();
+    expect(commissionCents(Infinity, 10)).toBeNull();
+  });
+  it("isola observações não finitas sem prejudicar outros produtos", () => {
+    const clean = scoreAll([base], DEFAULT_WEIGHTS).get("a");
+    const scores = scoreAll(
+      [base, { ...base, id: "b", sales: NaN, commissionRate: Infinity }],
+      DEFAULT_WEIGHTS,
+    );
+    expect(scores.get("a")).toEqual(clean);
+    expect(scores.get("b")!.missing).toContain("demand");
+    expect(scores.get("b")!.missing).toContain("commission");
+    expect(Number.isFinite(scores.get("b")!.score)).toBe(true);
   });
 });
