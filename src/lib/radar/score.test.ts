@@ -86,3 +86,21 @@ describe("integridade numérica do radar", () => {
     expect(Number.isFinite(scores.get("b")!.score)).toBe(true);
   });
 });
+
+describe("pesos e projeções do radar", () => {
+  it("ignora pesos inválidos e mantém score finito", () => {
+    const weights = { ...DEFAULT_WEIGHTS, demand: NaN, commission: Infinity };
+    const result = scoreAll([base], weights).get("a")!;
+    expect(Number.isFinite(result.score)).toBe(true);
+    expect(result.coverage).toBeGreaterThanOrEqual(0);
+    expect(result.coverage).toBeLessThanOrEqual(1);
+  });
+  it("rejeita conversões inválidas sem eliminar cenários válidos", () => {
+    expect(revenueScenarios(1000, [NaN, Infinity, -1, 2, 0, 0.02])).toEqual([
+      { conversion: 0, cents: 0 },
+      { conversion: 0.02, cents: 2000 },
+    ]);
+    expect(revenueScenarios(-1)).toBeNull();
+    expect(revenueScenarios(Infinity)).toBeNull();
+  });
+});
