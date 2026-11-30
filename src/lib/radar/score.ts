@@ -77,8 +77,7 @@ export interface RadarScore {
 /** Percentual total de comissão (base + extra de campanha). */
 const finite = (v: number | null | undefined): v is number =>
   typeof v === "number" && Number.isFinite(v);
-const validRate = (v: number | null | undefined): v is number =>
-  finite(v) && v >= 0 && v <= 100;
+const validRate = (v: number | null | undefined): v is number => finite(v) && v >= 0 && v <= 100;
 
 export const totalRate = (rate: number | null, extra?: number | null) => {
   if (rate == null && extra == null) return null;
