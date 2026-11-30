@@ -75,8 +75,17 @@ export interface RadarScore {
 }
 
 /** Percentual total de comissão (base + extra de campanha). */
-export const totalRate = (rate: number | null, extra?: number | null) =>
-  rate == null && extra == null ? null : (rate ?? 0) + (extra ?? 0);
+const finite = (v: number | null | undefined): v is number =>
+  typeof v === "number" && Number.isFinite(v);
+const validRate = (v: number | null | undefined): v is number =>
+  finite(v) && v >= 0 && v <= 100;
+
+export const totalRate = (rate: number | null, extra?: number | null) => {
+  if (rate == null && extra == null) return null;
+  if ((rate != null && !validRate(rate)) || (extra != null && !validRate(extra))) return null;
+  const total = (rate ?? 0) + (extra ?? 0);
+  return validRate(total) ? total : null;
+};
 
 /** Poucos indicadores não podem dar prioridade: o score é puxado para baixo pela cobertura. */
 export const coveragePenalty = (raw: number, coverage: number) =>
@@ -89,7 +98,9 @@ export function growthFromHistory(past: number | null | undefined, current: numb
 }
 
 export const commissionCents = (priceCents: number | null, rate: number | null) =>
-  priceCents != null && rate != null ? Math.round((priceCents * rate) / 100) : null;
+  finite(priceCents) && priceCents >= 0 && validRate(rate)
+    ? Math.round(priceCents * (rate / 100))
+    : null;
 
 /** Dias até a próxima data do calendário (0..365). */
 export function daysUntil(mmdd: string, today: Date) {
@@ -107,17 +118,31 @@ export function seasonality(dates: string[], today: Date): number | null {
 }
 
 function minMax(vals: (number | null)[]) {
-  const nums = vals.filter((v): v is number => v != null);
-  const lo = Math.min(...nums);
-  const hi = Math.max(...nums);
-  return (v: number | null) => (v == null ? null : hi === lo ? 0.5 : (v - lo) / (hi - lo));
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of vals) {
+    if (!finite(v)) continue;
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+  }
+  return (v: number | null) => {
+    if (!finite(v) || !finite(lo) || !finite(hi)) return null;
+    if (hi === lo) return 0.5;
+    const scale = Math.max(Math.abs(lo), Math.abs(hi));
+    const range = hi - lo;
+    return Number.isFinite(range)
+      ? (v - lo) / range
+      : (v / scale - lo / scale) / (hi / scale - lo / scale);
+  };
 }
 
 export function scoreAll(items: RadarInput[], weights: Weights, today = new Date()) {
   const groups = new Map<string, RadarInput[]>();
   for (const it of items) {
     const k = `${it.marketplace}|${it.category ?? ""}`;
-    groups.set(k, [...(groups.get(k) ?? []), it]);
+    const group = groups.get(k);
+    if (group) group.push(it);
+    else groups.set(k, [it]);
   }
   const internalN = minMax(items.map((i) => i.internalClicks));
   const totalW = INDICATORS.reduce((s, k) => s + Math.max(0, weights[k]), 0) || 1;
@@ -153,7 +178,7 @@ export function scoreAll(items: RadarInput[], weights: Weights, today = new Date
       for (const k of INDICATORS) {
         const val = v[k];
         const w = Math.max(0, weights[k]);
-        if (val == null) {
+        if (!finite(val)) {
           missing.push(k);
           continue;
         }
