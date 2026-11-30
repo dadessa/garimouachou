@@ -144,7 +144,10 @@ export function scoreAll(items: RadarInput[], weights: Weights, today = new Date
     else groups.set(k, [it]);
   }
   const internalN = minMax(items.map((i) => i.internalClicks));
-  const totalW = INDICATORS.reduce((s, k) => s + Math.max(0, weights[k]), 0) || 1;
+  const safeWeight = (k: Indicator) => (finite(weights[k]) ? Math.max(0, weights[k]) : 0);
+  const scale = Math.max(...INDICATORS.map(safeWeight)) || 1;
+  const weight = (k: Indicator) => safeWeight(k) / scale;
+  const totalW = INDICATORS.reduce((s, k) => s + weight(k), 0) || 1;
   const out = new Map<string, RadarScore>();
   for (const g of groups.values()) {
     const salesN = minMax(g.map((i) => i.sales));
@@ -176,7 +179,7 @@ export function scoreAll(items: RadarInput[], weights: Weights, today = new Date
       let wPresent = 0;
       for (const k of INDICATORS) {
         const val = v[k];
-        const w = Math.max(0, weights[k]);
+        const w = weight(k);
         if (!finite(val)) {
           missing.push(k);
           continue;
@@ -205,8 +208,11 @@ export function scoreAll(items: RadarInput[], weights: Weights, today = new Date
 
 /** Cenários de receita por 100 cliques — sempre estimativa, nunca venda confirmada. */
 export function revenueScenarios(commission: number | null, rates = [0.01, 0.03, 0.05]) {
-  if (commission == null) return null;
-  return rates.map((r) => ({ conversion: r, cents: Math.round(commission * 100 * r) }));
+  if (!finite(commission) || commission < 0) return null;
+  return rates
+    .filter((r) => finite(r) && r >= 0 && r <= 1)
+    .map((r) => ({ conversion: r, cents: Math.round(commission * (100 * r)) }))
+    .filter((scenario) => Number.isSafeInteger(scenario.cents));
 }
 
 export function justify(s: RadarScore) {
