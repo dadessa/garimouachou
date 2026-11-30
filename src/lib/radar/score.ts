@@ -161,15 +161,17 @@ export function scoreAll(items: RadarInput[], weights: Weights, today = new Date
     g.forEach((it, idx) => {
       const demandFromSearch = it.sales == null && it.searchVolume != null;
       const p = priceN(it.priceCents);
+      const discount = validRate(it.discountPct) ? it.discountPct : null;
+      const rating = finite(it.rating) && it.rating >= 0 && it.rating <= 5 ? it.rating : null;
       const v: Partial<Record<Indicator, number | null>> = {
         demand: it.sales != null ? salesN(it.sales) : searchN(it.searchVolume),
         commission: commN(comm[idx] ?? null),
         growth: growthN(it.growthPct),
         price:
-          p == null && it.discountPct == null
+          p == null && discount == null
             ? null
-            : Math.max(p == null ? 0 : 1 - p, Math.min(1, (it.discountPct ?? 0) / 50)),
-        rating: it.rating == null ? null : Math.min(1, Math.max(0, (it.rating - 1) / 4)),
+            : Math.max(p == null ? 0 : 1 - p, Math.min(1, (discount ?? 0) / 50)),
+        rating: rating == null ? null : Math.min(1, Math.max(0, (rating - 1) / 4)),
         seasonality: seasonality(it.seasonalDates, today),
         internal: internalN(it.internalClicks),
       };
