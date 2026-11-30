@@ -104,3 +104,19 @@ describe("pesos e projeções do radar", () => {
     expect(revenueScenarios(Infinity)).toBeNull();
   });
 });
+
+describe("avaliações e descontos do radar", () => {
+  it("ignora descontos inválidos sem perder a observação de preço", () => {
+    const clean = scoreAll([base], DEFAULT_WEIGHTS).get("a");
+    for (const discountPct of [NaN, Infinity, -1, 101]) {
+      expect(scoreAll([{ ...base, discountPct }], DEFAULT_WEIGHTS).get("a")).toEqual(clean);
+    }
+  });
+  it("trata avaliações fora da faixa como ausentes", () => {
+    for (const rating of [NaN, Infinity, -1, 6]) {
+      const result = scoreAll([{ ...base, rating }], DEFAULT_WEIGHTS).get("a")!;
+      expect(result.missing).toContain("rating");
+      expect(result.values.rating).toBeUndefined();
+    }
+  });
+});
