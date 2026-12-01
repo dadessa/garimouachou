@@ -25,7 +25,9 @@ export const listIntegrations = createServerFn({ method: "GET" })
       amazon: false,
       magalu: false,
     };
-    const { data: rows, error: readError } = await context.supabase.from("marketplace_integrations").select("*");
+    const { data: rows, error: readError } = await context.supabase
+      .from("marketplace_integrations")
+      .select("*");
     if (readError) throw new Error("Não foi possível consultar o estado das integrações.");
     return Object.entries(configured).map(([slug, has]) => {
       const row = (rows ?? []).find(
@@ -81,7 +83,8 @@ export const testIntegration = createServerFn({ method: "POST" })
       last_error: error,
       updated_at: new Date().toISOString(),
     });
-    if (persistError) throw new Error("Teste realizado, mas não foi possível salvar o estado da integração.");
+    if (persistError)
+      throw new Error("Teste realizado, mas não foi possível salvar o estado da integração.");
     return { status, error };
   });
 
@@ -100,13 +103,15 @@ export const searchShopeeOffers = createServerFn({ method: "POST" })
       return { error: "A Shopee ainda não foi configurada.", nodes: [], hasNextPage: false };
     try {
       const r = await s.shopeeSearch(data.keyword, data.page, data.sort);
-      const { error: persistError } = await context.supabase.from("marketplace_integrations").upsert({
-        marketplace_slug: "shopee",
-        status: "connected",
-        last_sync_at: new Date().toISOString(),
-        last_error: null,
-        updated_at: new Date().toISOString(),
-      });
+      const { error: persistError } = await context.supabase
+        .from("marketplace_integrations")
+        .upsert({
+          marketplace_slug: "shopee",
+          status: "connected",
+          last_sync_at: new Date().toISOString(),
+          last_error: null,
+          updated_at: new Date().toISOString(),
+        });
       if (persistError) {
         return {
           error: "Consulta realizada, mas não foi possível salvar o estado da integração.",
