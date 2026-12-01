@@ -25,7 +25,8 @@ export const listIntegrations = createServerFn({ method: "GET" })
       amazon: false,
       magalu: false,
     };
-    const { data: rows } = await context.supabase.from("marketplace_integrations").select("*");
+    const { data: rows, error: readError } = await context.supabase.from("marketplace_integrations").select("*");
+    if (readError) throw new Error("Não foi possível consultar o estado das integrações.");
     return Object.entries(configured).map(([slug, has]) => {
       const row = (rows ?? []).find(
         (r: { marketplace_slug: string }) => r.marketplace_slug === slug,
@@ -73,13 +74,14 @@ export const testIntegration = createServerFn({ method: "POST" })
       status = "error";
       error = (e as Error).message.slice(0, 300);
     }
-    await context.supabase.from("marketplace_integrations").upsert({
+    const { error: persistError } = await context.supabase.from("marketplace_integrations").upsert({
       marketplace_slug: data.slug,
       status,
       last_checked_at: new Date().toISOString(),
       last_error: error,
       updated_at: new Date().toISOString(),
     });
+    if (persistError) throw new Error("Teste realizado, mas não foi possível salvar o estado da integração.");
     return { status, error };
   });
 
@@ -98,13 +100,20 @@ export const searchShopeeOffers = createServerFn({ method: "POST" })
       return { error: "A Shopee ainda não foi configurada.", nodes: [], hasNextPage: false };
     try {
       const r = await s.shopeeSearch(data.keyword, data.page, data.sort);
-      await context.supabase.from("marketplace_integrations").upsert({
+      const { error: persistError } = await context.supabase.from("marketplace_integrations").upsert({
         marketplace_slug: "shopee",
         status: "connected",
         last_sync_at: new Date().toISOString(),
         last_error: null,
         updated_at: new Date().toISOString(),
       });
+      if (persistError) {
+        return {
+          error: "Consulta realizada, mas não foi possível salvar o estado da integração.",
+          nodes: [],
+          hasNextPage: false,
+        };
+      }
       return { error: null as string | null, nodes: r.nodes, hasNextPage: r.pageInfo.hasNextPage };
     } catch (e) {
       console.error("Shopee busca", (e as Error).message);
