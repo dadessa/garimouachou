@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_WEIGHTS,
   commissionCents,
+  totalRate,
   revenueScenarios,
   scoreAll,
   seasonality,
@@ -57,5 +58,65 @@ describe("radar score", () => {
   });
   it("cenários por 100 cliques usam a comissão", () => {
     expect(revenueScenarios(1000, [0.02])).toEqual([{ conversion: 0.02, cents: 2000 }]);
+  });
+});
+
+describe("integridade numérica do radar", () => {
+  it("rejeita taxas inválidas sem confundir ausência com zero", () => {
+    expect(totalRate(null, null)).toBeNull();
+    expect(totalRate(0, 0)).toBe(0);
+    expect(totalRate(10, 5)).toBe(15);
+    for (const invalid of [NaN, Infinity, -1, 101]) {
+      expect(totalRate(invalid, 5)).toBeNull();
+      expect(commissionCents(10000, invalid)).toBeNull();
+    }
+    expect(totalRate(90, 20)).toBeNull();
+    expect(commissionCents(-1, 10)).toBeNull();
+    expect(commissionCents(Infinity, 10)).toBeNull();
+  });
+  it("isola observações não finitas sem prejudicar outros produtos", () => {
+    const clean = scoreAll([base], DEFAULT_WEIGHTS).get("a");
+    const scores = scoreAll(
+      [base, { ...base, id: "b", sales: NaN, commissionRate: Infinity }],
+      DEFAULT_WEIGHTS,
+    );
+    expect(scores.get("a")).toEqual(clean);
+    expect(scores.get("b")!.missing).toContain("demand");
+    expect(scores.get("b")!.missing).toContain("commission");
+    expect(Number.isFinite(scores.get("b")!.score)).toBe(true);
+  });
+});
+
+describe("pesos e projeções do radar", () => {
+  it("ignora pesos inválidos e mantém score finito", () => {
+    const weights = { ...DEFAULT_WEIGHTS, demand: NaN, commission: Infinity };
+    const result = scoreAll([base], weights).get("a")!;
+    expect(Number.isFinite(result.score)).toBe(true);
+    expect(result.coverage).toBeGreaterThanOrEqual(0);
+    expect(result.coverage).toBeLessThanOrEqual(1);
+  });
+  it("rejeita conversões inválidas sem eliminar cenários válidos", () => {
+    expect(revenueScenarios(1000, [NaN, Infinity, -1, 2, 0, 0.02])).toEqual([
+      { conversion: 0, cents: 0 },
+      { conversion: 0.02, cents: 2000 },
+    ]);
+    expect(revenueScenarios(-1)).toBeNull();
+    expect(revenueScenarios(Infinity)).toBeNull();
+  });
+});
+
+describe("avaliações e descontos do radar", () => {
+  it("ignora descontos inválidos sem perder a observação de preço", () => {
+    const clean = scoreAll([base], DEFAULT_WEIGHTS).get("a");
+    for (const discountPct of [NaN, Infinity, -1, 101]) {
+      expect(scoreAll([{ ...base, discountPct }], DEFAULT_WEIGHTS).get("a")).toEqual(clean);
+    }
+  });
+  it("trata avaliações fora da faixa como ausentes", () => {
+    for (const rating of [NaN, Infinity, -1, 6]) {
+      const result = scoreAll([{ ...base, rating }], DEFAULT_WEIGHTS).get("a")!;
+      expect(result.missing).toContain("rating");
+      expect(result.values.rating).toBeUndefined();
+    }
   });
 });

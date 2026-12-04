@@ -75,8 +75,16 @@ export interface RadarScore {
 }
 
 /** Percentual total de comissão (base + extra de campanha). */
-export const totalRate = (rate: number | null, extra?: number | null) =>
-  rate == null && extra == null ? null : (rate ?? 0) + (extra ?? 0);
+const finite = (v: number | null | undefined): v is number =>
+  typeof v === "number" && Number.isFinite(v);
+const validRate = (v: number | null | undefined): v is number => finite(v) && v >= 0 && v <= 100;
+
+export const totalRate = (rate: number | null, extra?: number | null) => {
+  if (rate == null && extra == null) return null;
+  if ((rate != null && !validRate(rate)) || (extra != null && !validRate(extra))) return null;
+  const total = (rate ?? 0) + (extra ?? 0);
+  return validRate(total) ? total : null;
+};
 
 /** Poucos indicadores não podem dar prioridade: o score é puxado para baixo pela cobertura. */
 export const coveragePenalty = (raw: number, coverage: number) =>
@@ -89,7 +97,9 @@ export function growthFromHistory(past: number | null | undefined, current: numb
 }
 
 export const commissionCents = (priceCents: number | null, rate: number | null) =>
-  priceCents != null && rate != null ? Math.round((priceCents * rate) / 100) : null;
+  finite(priceCents) && priceCents >= 0 && validRate(rate)
+    ? Math.round(priceCents * (rate / 100))
+    : null;
 
 /** Dias até a próxima data do calendário (0..365). */
 export function daysUntil(mmdd: string, today: Date) {
@@ -107,20 +117,37 @@ export function seasonality(dates: string[], today: Date): number | null {
 }
 
 function minMax(vals: (number | null)[]) {
-  const nums = vals.filter((v): v is number => v != null);
-  const lo = Math.min(...nums);
-  const hi = Math.max(...nums);
-  return (v: number | null) => (v == null ? null : hi === lo ? 0.5 : (v - lo) / (hi - lo));
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of vals) {
+    if (!finite(v)) continue;
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+  }
+  return (v: number | null) => {
+    if (!finite(v) || !finite(lo) || !finite(hi)) return null;
+    if (hi === lo) return 0.5;
+    const scale = Math.max(Math.abs(lo), Math.abs(hi));
+    const range = hi - lo;
+    return Number.isFinite(range)
+      ? (v - lo) / range
+      : (v / scale - lo / scale) / (hi / scale - lo / scale);
+  };
 }
 
 export function scoreAll(items: RadarInput[], weights: Weights, today = new Date()) {
   const groups = new Map<string, RadarInput[]>();
   for (const it of items) {
     const k = `${it.marketplace}|${it.category ?? ""}`;
-    groups.set(k, [...(groups.get(k) ?? []), it]);
+    const group = groups.get(k);
+    if (group) group.push(it);
+    else groups.set(k, [it]);
   }
   const internalN = minMax(items.map((i) => i.internalClicks));
-  const totalW = INDICATORS.reduce((s, k) => s + Math.max(0, weights[k]), 0) || 1;
+  const safeWeight = (k: Indicator) => (finite(weights[k]) ? Math.max(0, weights[k]) : 0);
+  const scale = Math.max(...INDICATORS.map(safeWeight)) || 1;
+  const weight = (k: Indicator) => safeWeight(k) / scale;
+  const totalW = INDICATORS.reduce((s, k) => s + weight(k), 0) || 1;
   const out = new Map<string, RadarScore>();
   for (const g of groups.values()) {
     const salesN = minMax(g.map((i) => i.sales));
@@ -134,15 +161,17 @@ export function scoreAll(items: RadarInput[], weights: Weights, today = new Date
     g.forEach((it, idx) => {
       const demandFromSearch = it.sales == null && it.searchVolume != null;
       const p = priceN(it.priceCents);
+      const discount = validRate(it.discountPct) ? it.discountPct : null;
+      const rating = finite(it.rating) && it.rating >= 0 && it.rating <= 5 ? it.rating : null;
       const v: Partial<Record<Indicator, number | null>> = {
         demand: it.sales != null ? salesN(it.sales) : searchN(it.searchVolume),
         commission: commN(comm[idx] ?? null),
         growth: growthN(it.growthPct),
         price:
-          p == null && it.discountPct == null
+          p == null && discount == null
             ? null
-            : Math.max(p == null ? 0 : 1 - p, Math.min(1, (it.discountPct ?? 0) / 50)),
-        rating: it.rating == null ? null : Math.min(1, Math.max(0, (it.rating - 1) / 4)),
+            : Math.max(p == null ? 0 : 1 - p, Math.min(1, (discount ?? 0) / 50)),
+        rating: rating == null ? null : Math.min(1, Math.max(0, (rating - 1) / 4)),
         seasonality: seasonality(it.seasonalDates, today),
         internal: internalN(it.internalClicks),
       };
@@ -152,8 +181,8 @@ export function scoreAll(items: RadarInput[], weights: Weights, today = new Date
       let wPresent = 0;
       for (const k of INDICATORS) {
         const val = v[k];
-        const w = Math.max(0, weights[k]);
-        if (val == null) {
+        const w = weight(k);
+        if (!finite(val)) {
           missing.push(k);
           continue;
         }
@@ -181,8 +210,11 @@ export function scoreAll(items: RadarInput[], weights: Weights, today = new Date
 
 /** Cenários de receita por 100 cliques — sempre estimativa, nunca venda confirmada. */
 export function revenueScenarios(commission: number | null, rates = [0.01, 0.03, 0.05]) {
-  if (commission == null) return null;
-  return rates.map((r) => ({ conversion: r, cents: Math.round(commission * 100 * r) }));
+  if (!finite(commission) || commission < 0) return null;
+  return rates
+    .filter((r) => finite(r) && r >= 0 && r <= 1)
+    .map((r) => ({ conversion: r, cents: Math.round(commission * (100 * r)) }))
+    .filter((scenario) => Number.isSafeInteger(scenario.cents));
 }
 
 export function justify(s: RadarScore) {
