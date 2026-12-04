@@ -29,6 +29,23 @@ describe("monitoramento de produtos publicados", () => {
     expect(exactObservation([{ ...row, price_cents: null }], "shopee", "12:34")).toBeNull();
   });
 
+  it("prefere a observação mais recente com preço igual, independentemente da ordem", () => {
+    const newer = {
+      ...row,
+      fetched_at: "2026-11-25T13:30:00Z",
+      valid_until: "2026-11-25T19:30:00Z",
+    };
+    expect(exactObservation([row, newer], "shopee", "12:34")).toEqual(newer);
+    expect(exactObservation([newer, row], "shopee", "12:34")).toEqual(newer);
+  });
+
+  it("ignora janelas inválidas e prefere maior validade em caso de empate", () => {
+    const invalid = { ...row, fetched_at: "invalid" };
+    const longer = { ...row, valid_until: "2026-11-25T20:00:00Z" };
+    expect(exactObservation([invalid, row, longer], "shopee", "12:34")).toEqual(longer);
+    expect(exactObservation([invalid], "shopee", "12:34")).toBeNull();
+  });
+
   it("grava o horário real sem inventar desconto", () => {
     expect(catalogPricePatch(row, 24, null, now)).toEqual({
       current_price_cents: 14990,
