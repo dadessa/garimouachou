@@ -8,8 +8,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 
 async function assertAdmin(ctx: { supabase: SupabaseClient<Database>; userId: string }) {
-  const { data } = await ctx.supabase.rpc("has_role", { _user_id: ctx.userId, _role: "admin" });
-  if (!data) throw new Error("Sem permissão para esta ação.");
+  const { data, error } = await ctx.supabase.rpc("has_role", { _user_id: ctx.userId, _role: "admin" });
+  if (error || data !== true) throw new Error("Sem permissão para esta ação.");
 }
 
 /** Situação de cada loja: credencial presente no servidor + resultado do último teste real. */
@@ -25,7 +25,10 @@ export const listIntegrations = createServerFn({ method: "GET" })
       amazon: false,
       magalu: false,
     };
-    const { data: rows } = await context.supabase.from("marketplace_integrations").select("*");
+    const { data: rows, error: readError } = await context.supabase
+      .from("marketplace_integrations")
+      .select("*");
+    if (readError) throw new Error("Não foi possível consultar o estado das integrações.");
     return Object.entries(configured).map(([slug, has]) => {
       const row = (rows ?? []).find(
         (r: { marketplace_slug: string }) => r.marketplace_slug === slug,
@@ -42,7 +45,7 @@ export const listIntegrations = createServerFn({ method: "GET" })
         status,
         lastCheckedAt: (row?.last_checked_at as string | null) ?? null,
         lastSyncAt: (row?.last_sync_at as string | null) ?? null,
-        lastError: has ? ((row?.last_error as string | null) ?? null) : null,
+        lastError: has && row?.last_error ? "Falha na última operação da integração." : null,
       };
     });
   });
@@ -68,18 +71,20 @@ export const testIntegration = createServerFn({ method: "POST" })
         if (!m.mercadolivreConfigured()) return { status: "not_configured" as const, error: null };
         await m.mercadolivreAppToken();
       }
-    } catch (e) {
-      console.error("Integração", data.slug, (e as Error).message);
+    } catch {
+      console.error("Falha na integração", data.slug);
       status = "error";
-      error = (e as Error).message.slice(0, 300);
+      error = "Falha na API externa. Verifique a configuração da integração.";
     }
-    await context.supabase.from("marketplace_integrations").upsert({
+    const { error: persistError } = await context.supabase.from("marketplace_integrations").upsert({
       marketplace_slug: data.slug,
       status,
       last_checked_at: new Date().toISOString(),
       last_error: error,
       updated_at: new Date().toISOString(),
     });
+    if (persistError)
+      throw new Error("Teste realizado, mas não foi possível salvar o estado da integração.");
     return { status, error };
   });
 
@@ -98,16 +103,25 @@ export const searchShopeeOffers = createServerFn({ method: "POST" })
       return { error: "A Shopee ainda não foi configurada.", nodes: [], hasNextPage: false };
     try {
       const r = await s.shopeeSearch(data.keyword, data.page, data.sort);
-      await context.supabase.from("marketplace_integrations").upsert({
-        marketplace_slug: "shopee",
-        status: "connected",
-        last_sync_at: new Date().toISOString(),
-        last_error: null,
-        updated_at: new Date().toISOString(),
-      });
+      const { error: persistError } = await context.supabase
+        .from("marketplace_integrations")
+        .upsert({
+          marketplace_slug: "shopee",
+          status: "connected",
+          last_sync_at: new Date().toISOString(),
+          last_error: null,
+          updated_at: new Date().toISOString(),
+        });
+      if (persistError) {
+        return {
+          error: "Consulta realizada, mas não foi possível salvar o estado da integração.",
+          nodes: [],
+          hasNextPage: false,
+        };
+      }
       return { error: null as string | null, nodes: r.nodes, hasNextPage: r.pageInfo.hasNextPage };
-    } catch (e) {
-      console.error("Shopee busca", (e as Error).message);
+    } catch {
+      console.error("Falha na busca Shopee");
       return {
         error: "A Shopee recusou a consulta. Teste a conexão em Integrações.",
         nodes: [],
@@ -169,12 +183,12 @@ export const testAfiliado = createServerFn({ method: "POST" })
               })),
             erro: null,
           };
-        } catch (e) {
+        } catch {
           amostra = {
             site,
             consulta: "fone bluetooth",
             itens: [],
-            erro: (e as Error).message.slice(0, 200),
+            erro: "Falha na consulta de amostra.",
           };
         }
       }
@@ -188,12 +202,12 @@ export const testAfiliado = createServerFn({ method: "POST" })
         amostra,
       };
     } catch (e) {
-      const m = (e as Error).message;
+      const m = e instanceof Error ? e.message : "";
       const msg = /invalid_api_key|401/.test(m)
         ? "Chave inválida ou revogada (401). Gere uma nova chave no painel do MCP do Afiliado e atualize o segredo."
         : /insufficient_scope|403/.test(m)
           ? "A chave é só de leitura (403). Gere uma chave com nível write."
-          : `Falha ao consultar o MCP do Afiliado: ${m.slice(0, 200)}`;
+          : "Falha ao consultar o MCP do Afiliado.";
       return {
         ok: false,
         at,
